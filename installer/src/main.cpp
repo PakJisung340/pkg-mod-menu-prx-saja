@@ -1,10 +1,8 @@
 /*
  * Injector Jisung Patch - installer homebrew PS4 (OpenOrbis).
- * Menu di layar: Pasang Mod Menu / Pasang Plugin AFR / Hapus Mod Menu / Keluar.
+ * Menu di layar: Pasang Mod Menu / Hapus Mod Menu / Keluar.
  *  - Pasang: salin /app0/assets/payload/scripthook.prx ke /data/GoldHEN/plugins/
  *            lalu daftarkan di /data/GoldHEN/plugins.ini bagian [CUSA00419].
- *  - Pasang Plugin AFR: salin afr.prx ke /data/GoldHEN/plugins/ lalu daftarkan di plugins.ini
- *            bagian [default]. (update.rpf tidak dipasang lagi oleh installer ini.)
  *  - Hapus : buang PRX dan barisnya dari plugins.ini.
  * Kontrol: D-Pad Atas/Bawah = pilih, X = jalankan, O = keluar.
  * Kalau font gagal dimuat, aplikasi jatuh ke mode tanpa tampilan (langsung memasang).
@@ -52,9 +50,6 @@ extern "C" int sceSystemServiceLoadExec(const char *path, char *const argv[]);
 #define PLUGIN_DIR    "/data/GoldHEN/plugins"
 #define PRX_DST       PLUGIN_DIR "/" PRX_NAME
 #define INI_PATH      "/data/GoldHEN/plugins.ini"
-#define AFR_SRC       "/app0/assets/payload/afr.prx"
-#define AFR_DST       PLUGIN_DIR "/afr.prx"
-#define AFR_SECTION   "[default]"
 /* 1 = saat pasang Mod Menu, baris plugin lain yang bentrok (BeachMenu/Velora/Oxagon/dimz/orbx) ikut dibuang dari plugins.ini.
    0 = hanya menambah baris scripthook.prx, tidak menyentuh baris lain. */
 #define STRIP_CONFLICTS 1
@@ -363,22 +358,6 @@ static int update_ini_add(void)
     return 0;
 }
 
-/* daftarkan afr.prx di bawah [default] */
-static int update_ini_add_afr(void)
-{
-    size_t len = 0;
-    char *raw = read_all(INI_PATH, &len);
-    if (raw && buf_has(raw, AFR_SECTION, AFR_DST)) { free(raw); return 0; }
-    char *text = ini_insert(raw ? raw : "", AFR_SECTION, AFR_DST, true);
-    free(raw);
-    if (!text) return -1;
-    int r = write_ini(text);
-    free(text);
-    if (r != 0) return r;
-    if (!ini_has(AFR_SECTION, AFR_DST)) { logline("verifikasi baris afr gagal", 0, 0); return -6; }
-    return 0;
-}
-
 /* buang semua baris yang persis sama dengan PRX_DST */
 static int update_ini_remove(void)
 {
@@ -432,38 +411,6 @@ static bool do_install(void)
     logline("selesai sukses", 0, 0);
     step(100, "Mod Menu Jisung Patch terpasang! Buka game GTA 5 JISUNG PATCH.");
     notify("Jisung Patch terpasang!\nBuka game GTA 5 JISUNG PATCH");
-    return true;
-}
-
-static bool do_install_afr(void)
-{
-    /* 1) afr.prx -> /data/GoldHEN/plugins/ */
-    step(2, "Menyiapkan folder plugin...");
-    sceKernelMkdir("/data/GoldHEN", 0777);
-    sceKernelMkdir(PLUGIN_DIR, 0777);
-    g_pbase = 5; g_pspan = 75;                        /* bar 5% .. 80% */
-    int r = copy_file(AFR_SRC, AFR_DST, "afr.prx");
-    if (r != 0) {
-        g_prog = -1;
-        if (r == -1) snprintf(g_msg, sizeof g_msg, "GAGAL: afr.prx tidak ada di dalam PKG (kode -1). Build ulang PKG.");
-        else snprintf(g_msg, sizeof g_msg, "GAGAL salin afr.prx (kode %d, terbaca %d dari %d KB). Pastikan GoldHEN aktif.",
-                      r, (int)(g_ctotal / 1024), (int)(g_csize / 1024));
-        notify("Install gagal: salin afr.prx");
-        return false;
-    }
-
-    /* 2) tulis baris afr.prx di plugins.ini */
-    step(85, "Mendaftarkan afr.prx di plugins.ini...");
-    r = update_ini_add_afr();
-    if (r != 0) {
-        g_prog = -1;
-        snprintf(g_msg, sizeof g_msg, "afr.prx tersalin, plugins.ini GAGAL (kode %d, errno %d).", r, errno);
-        notify("plugins.ini gagal");
-        return false;
-    }
-    logline("pasang plugin AFR sukses", 0, 0);
-    step(100, "Plugin AFR terpasang!");
-    notify("Plugin AFR terpasang!");
     return true;
 }
 
@@ -645,7 +592,7 @@ static void load_bg(void)
 /* gambar seluruh UI ke bb */
 static void render(int sel, bool prxOk, bool iniOk, const char *msg, int msgState)
 {
-    static const char *items[4] = {"Pasang Mod Menu Jisung Patch", "Pasang Plugin AFR", "Hapus Mod Menu", "Keluar"};
+    static const char *items[3] = {"Pasang Mod Menu Jisung Patch", "Hapus Mod Menu", "Keluar"};
     const int PX = 70, PW = 700;
 
     memcpy(bb, bgbuf, (size_t)W * H * 4);
@@ -660,13 +607,11 @@ static void render(int sel, bool prxOk, bool iniOk, const char *msg, int msgStat
     rrect(PX, 312, PW, 178, 18, BLACK, BLACK, 165);
     rrect_border(PX, 312, PW, 178, 18, 2, PURPLE, 150);
     rrect(PX, 332, 6, 138, 3, PINK, PURPLE, 255);
-    bool afrOk = file_exists(AFR_DST) && ini_has(AFR_SECTION, AFR_DST);
-    bool ok[3] = { prxOk, iniOk, afrOk };
-    const char *vals[3] = { prxOk ? "Terpasang" : "Belum terpasang", iniOk ? "Terdaftar" : "Belum terdaftar",
-                            afrOk ? "Terpasang" : "Belum terpasang" };
-    const char *labs[3] = { "Plugin PRX", "plugins.ini", "Plugin AFR" };
-    for (int i = 0; i < 3; i++) {
-        int by = 355 + i * 52;
+    bool ok[2] = { prxOk, iniOk };
+    const char *vals[2] = { prxOk ? "Terpasang" : "Belum terpasang", iniOk ? "Terdaftar" : "Belum terdaftar" };
+    const char *labs[2] = { "Plugin PRX", "plugins.ini" };
+    for (int i = 0; i < 2; i++) {
+        int by = 378 + i * 60;
         draw_text(fReg28, PX + 36, by, labs[i], WHITE, 235);
         int vx = PX + 360;                       /* kolom nilai rata kiri, titik sejajar */
         draw_text(fReg28, vx, by, vals[i], ok[i] ? GREEN : RED);
@@ -674,7 +619,7 @@ static void render(int sel, bool prxOk, bool iniOk, const char *msg, int msgStat
     }
 
     /* ---- menu ---- */
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         int y = 506 + i * 86, h = 74;
         bool on = (i == sel);
         if (on) {
@@ -799,14 +744,13 @@ int main()
         prev = cur;
 
         if (g_frameID > 20) {
-            if (pressed & ORBIS_PAD_BUTTON_UP)   { sel = (sel + 3) % 4; g_prog = -1; dirty = true; }
-            if (pressed & ORBIS_PAD_BUTTON_DOWN) { sel = (sel + 1) % 4; g_prog = -1; dirty = true; }
+            if (pressed & ORBIS_PAD_BUTTON_UP)   { sel = (sel + 2) % 3; g_prog = -1; dirty = true; }
+            if (pressed & ORBIS_PAD_BUTTON_DOWN) { sel = (sel + 1) % 3; g_prog = -1; dirty = true; }
             if (pressed & ORBIS_PAD_BUTTON_CIRCLE) break;
             if (pressed & ORBIS_PAD_BUTTON_CROSS) {
                 g_sel = sel;
                 if (sel == 0)      msgState = do_install() ? 1 : 2;
-                else if (sel == 1) msgState = do_install_afr() ? 1 : 2;
-                else if (sel == 2) msgState = do_uninstall() ? 1 : 2;
+                else if (sel == 1) msgState = do_uninstall() ? 1 : 2;
                 else break;
                 prxOk = prx_exists();
                 iniOk = ini_registered();
